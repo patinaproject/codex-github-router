@@ -44,11 +44,11 @@ jobs:
           requireScope: false
           disallowScopes: |
             .+
-          subjectPattern: '^#\d+ .+$'
+          subjectPattern: '^PAT-[1-9]\d* .+$'
           subjectPatternError: |
-            PR title subject must start with a GitHub issue reference. Example:
-              feat: #123 add boot timeline
-              fix: #456 restore search
+            PR title subject must start with a Linear issue reference. Example:
+              feat: PAT-123 add boot timeline
+              fix: PAT-456 restore search
             Scopes are not permitted. See AGENTS.md for conventions.
           ignoreLabels: |
             dependencies
@@ -59,7 +59,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           if [ -z "$PR_BODY" ]; then
-            echo "::error::PR body is empty. Add a GitHub issue link such as 'Closes #<issue>' or 'Related to #<issue>'."
+            echo "::error::PR body is empty. Add a Linear issue link such as 'Closes PAT-<issue>'."
             exit 1
           fi
 
@@ -134,15 +134,19 @@ jobs:
                 }
               ' || true)
 
-          issue_ref='([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?#[1-9][0-9]*'
-          link_phrase='(close[sd]?|fix(e[sd])?|resolve[sd]?|related[[:space:]]+to|blocks|partially[[:space:]]+satisfies)'
+          # Accept a bare reference (Closes PAT-N) or a Markdown link to the
+          # issue's Linear URL (Closes [PAT-N](https://linear.app/...)), with
+          # the URL optionally in angle brackets.
+          bare='(^|[^A-Za-z])(Fixes|Closes|Resolves)[[:blank:]]+PAT-[1-9][0-9]*([^0-9A-Za-z_]|$)'
+          link='(^|[^A-Za-z])(Fixes|Closes|Resolves)[[:blank:]]+\[PAT-[1-9][0-9]*\]\(<?https://linear\.app/patinaproject/issue/PAT-[1-9][0-9]*(/[^[:space:])<>]*)?>?\)([^0-9A-Za-z_]|$)'
 
-          if printf '%s' "$sanitized" | grep -qiE "(^|[^A-Za-z])${link_phrase}:?[[:space:]]+${issue_ref}([^0-9A-Za-z_]|$)"; then
-            echo "Issue link found."
+          if printf '%s' "$sanitized" | grep -qE "$bare" \
+            || printf '%s' "$sanitized" | grep -qE "$link"; then
+            echo "Linear issue-closing reference found."
             exit 0
           fi
 
-          echo "::error::PR body must contain a GitHub issue link (e.g. 'Closes #123' or 'Related to #123') outside code blocks, HTML comments, strikethrough, and blockquotes."
+          echo "::error::PR body must contain 'Closes PAT-N' or 'Closes [PAT-N](<Linear issue URL>)' (Fixes and Resolves also work) outside code blocks, HTML comments, strikethrough, and blockquotes."
           exit 1
 
       - name: Compare title `!` with breaking-change markers
@@ -177,7 +181,7 @@ jobs:
             exit 1
           fi
           if [ "$breaking_has_footer" = true ] && [ "$title_has_bang" = false ]; then
-            echo "::error::PR body or commit messages include a \`BREAKING CHANGE:\` footer but the title is missing the \`!\` marker. Add \`!\` to the type (e.g. \`feat!: #123 ...\`) so squash-merged commits carry the marker."
+            echo "::error::PR body or commit messages include a \`BREAKING CHANGE:\` footer but the title is missing the \`!\` marker. Add \`!\` to the type (e.g. \`feat!: PAT-123 ...\`) so squash-merged commits carry the marker."
             exit 1
           fi
           echo "Breaking change markers are consistent."

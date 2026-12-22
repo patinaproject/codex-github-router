@@ -2,7 +2,7 @@
 
 <!--
   PR title = the squash commit title, in commitlint format with no scope:
-  `type: #123 short description` (for example `feat: #12 route retry
+  `type: PAT-123 short description` (for example `feat: PAT-12 route retry
   events`). A scope like `feat(router):` is rejected. Issue titles stay
   plain-language and skip the type prefix.
 
@@ -12,11 +12,14 @@
 
 ## Linked issue
 
-Closes #
+Closes PAT-
 
 <!--
-  One `Closes` / `Fixes` / `Resolves` line per issue this PR completes.
+  One `Closes` / `Fixes` / `Resolves` line per Linear issue this PR completes,
+  bare (`Closes PAT-123`) or as a Markdown link to the issue's Linear URL
+  (`Closes [PAT-123](https://linear.app/patinaproject/issue/PAT-123/...)`).
   Additional issue references may follow when their relationship is clear.
+  A bare `#N` names a pull request.
 -->
 
 ## What changed

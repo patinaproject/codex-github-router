@@ -41,36 +41,38 @@ fail() {
   fi
 }
 
-pass "closing keyword" "Closes #1"
-pass "closing keyword with colon" "Fixes: #12"
-pass "cross-repository closing keyword" "Resolves patinaproject/codex-github-router#123"
-pass "related issue link" "Related to #1"
-pass "blocks issue link" "Blocks #2"
-pass "partially satisfies issue link" "Partially satisfies #3"
-pass "nested list issue link" $'- Parent\n    - Related to #1'
+pass "closing keyword" "Closes PAT-1"
+pass "fixes keyword" "Fixes PAT-12"
+pass "resolves keyword" "Resolves PAT-123"
+pass "Markdown link to Linear issue" "Closes [PAT-9233](https://linear.app/patinaproject/issue/PAT-9233/add-the-issue-tracker-adapter)"
+pass "Markdown link with angle-bracket URL" "Fixes [PAT-9233](<https://linear.app/patinaproject/issue/PAT-9233>)"
+pass "nested list issue link" $'- Parent\n    - Closes PAT-1'
+pass "closing reference after a pull request mention" $'Follows #17.\n\nCloses PAT-1'
 
 fail "empty body" ""
-fail "bare issue reference" "#1"
-fail "inline code is ignored" 'This mentions `Related to #1` only in inline code.'
-fail "double backtick inline code is ignored" 'This mentions ``Related to #1`` only in inline code.'
-fail "fenced code is ignored" $'```\nCloses #1\n```'
-fail "tilde fenced code is ignored" $'~~~\nRelated to #1\n~~~'
-fail "mixed fences stay inside opening fence" $'~~~\n```\nRelated to #1\n~~~'
-fail "long backtick fence ignores shorter inner fence" $'````\n```\nRelated to #1\n````'
-fail "long tilde fence ignores shorter inner fence" $'~~~~\n~~~\nRelated to #1\n~~~~'
-fail "fence closer with text stays inside fence" $'~~~\n~~~ not closing\nRelated to #1\n~~~'
-fail "fence closer indented four spaces stays inside fence" $'```\n    ```\nRelated to #1\n```'
-pass "HTML comment markers inside fence do not remove valid link" $'```\n<!--\n```\nRelated to #1\n-->'
-fail "indented code is ignored" "    Related to #1"
-fail "blockquote is ignored" "> Related to #1"
-fail "lazy blockquote continuation is ignored" $'> context\nRelated to #1'
-fail "strikethrough is ignored" "~~Related to #1~~"
-fail "HTML comment is ignored" "<!-- Related to #1 -->"
-fail "multiline HTML comment is ignored" $'<!--\nRelated to #1\n-->'
-fail "multiline inline code is ignored" $'`\nRelated to #1\n`'
-fail "multiline double backtick inline code is ignored" $'``\nRelated to #1\n``'
-fail "undocumented relates phrase is ignored" "Relates to #1"
-fail "undocumented blocked by phrase is ignored" "Blocked by #1"
-fail "undocumented satisfy phrase is ignored" "Partially satisfy #1"
+fail "bare issue reference" "PAT-1"
+fail "legacy GitHub issue reference" "Closes #1"
+fail "cross-repository GitHub issue reference" "Resolves patinaproject/codex-github-router#123"
+fail "non-closing phrase" "Related to PAT-1"
+fail "zero-numbered issue" "Closes PAT-0"
+fail "link to another workspace" "Closes [PAT-1](https://linear.app/other/issue/PAT-1)"
+fail "inline code is ignored" 'This mentions `Closes PAT-1` only in inline code.'
+fail "double backtick inline code is ignored" 'This mentions ``Closes PAT-1`` only in inline code.'
+fail "fenced code is ignored" $'```\nCloses PAT-1\n```'
+fail "tilde fenced code is ignored" $'~~~\nCloses PAT-1\n~~~'
+fail "mixed fences stay inside opening fence" $'~~~\n```\nCloses PAT-1\n~~~'
+fail "long backtick fence ignores shorter inner fence" $'````\n```\nCloses PAT-1\n````'
+fail "long tilde fence ignores shorter inner fence" $'~~~~\n~~~\nCloses PAT-1\n~~~~'
+fail "fence closer with text stays inside fence" $'~~~\n~~~ not closing\nCloses PAT-1\n~~~'
+fail "fence closer indented four spaces stays inside fence" $'```\n    ```\nCloses PAT-1\n```'
+pass "HTML comment markers inside fence do not remove valid link" $'```\n<!--\n```\nCloses PAT-1\n-->'
+fail "indented code is ignored" "    Closes PAT-1"
+fail "blockquote is ignored" "> Closes PAT-1"
+fail "lazy blockquote continuation is ignored" $'> context\nCloses PAT-1'
+fail "strikethrough is ignored" "~~Closes PAT-1~~"
+fail "HTML comment is ignored" "<!-- Closes PAT-1 -->"
+fail "multiline HTML comment is ignored" $'<!--\nCloses PAT-1\n-->'
+fail "multiline inline code is ignored" $'`\nCloses PAT-1\n`'
+fail "multiline double backtick inline code is ignored" $'``\nCloses PAT-1\n``'
 
-printf 'ok - PR body issue link checks passed\n'
+printf 'ok - PR body Linear issue link checks passed\n'

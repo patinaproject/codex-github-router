@@ -22,6 +22,9 @@ repository hygiene and automation.
 │   ├── commit-msg
 │   └── pre-commit
 ├── docs/
+│   ├── agents/
+│   │   ├── domain.md
+│   │   └── issue-tracker.md
 │   ├── file-structure.md
 │   ├── release-flow.md
 │   └── wiki-index.md

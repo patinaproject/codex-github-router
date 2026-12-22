@@ -86,11 +86,11 @@ pnpm exec commitlint --help
 
 ## Commit Convention
 
-Commits and pull request titles use Conventional Commits with a required GitHub
+Commits and pull request titles use Conventional Commits with a required Linear
 issue reference:
 
 ```text
-type: #123 short description
+type: PAT-123 short description
 ```
 
 See [AGENTS.md](./AGENTS.md) for the full contributor workflow.
