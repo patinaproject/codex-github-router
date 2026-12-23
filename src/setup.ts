@@ -2,12 +2,18 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { cancel, intro, isCancel, multiselect, note, outro, select, text } from "@clack/prompts";
 import { colorize } from "./output.js";
-import type { RuntimeContext } from "./types.js";
+import type { OrganizationRoutingTarget, RepositoryRoutingTarget, RoutingTargetSettings, RuntimeContext } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 const CANCELLED = "cancelled";
 const DEFAULT_ISSUE_AUTOMATION_LABEL = "ready-for-agent";
 const DEFAULT_ISSUE_AUTOMATION_PROMPT = "Develop this issue using TDD, open a pull request, and report verification steps.";
+export const DEFAULT_TARGET_CHOICES: TargetChoices = {
+  enabled: true,
+  issueAutomationEnabled: false,
+  issueAutomationLabel: DEFAULT_ISSUE_AUTOMATION_LABEL,
+  issueAutomationPrompt: DEFAULT_ISSUE_AUTOMATION_PROMPT,
+};
 export const SETUP_TITLE = [
   "",
   "               C Y B E R P U N K    E V E N T    R O U T I N G    A C T I O N",
@@ -25,9 +31,15 @@ export interface SetupTarget {
   label: string;
 }
 
+/** The routing target settings a person chooses during setup. Setup always gives each one a value. */
+type TargetChoices = Required<Pick<
+  RoutingTargetSettings,
+  "enabled" | "issueAutomationEnabled" | "issueAutomationLabel" | "issueAutomationPrompt"
+>>;
+
 export interface SetupSelection {
-  repositories: Array<{ fullName: string; enabled: boolean; issueAutomationEnabled: boolean; issueAutomationLabel: string; issueAutomationPrompt: string }>;
-  organizations: Array<{ login: string; enabled: boolean; issueAutomationEnabled: boolean; issueAutomationLabel: string; issueAutomationPrompt: string }>;
+  repositories: Array<RepositoryRoutingTarget & TargetChoices>;
+  organizations: Array<OrganizationRoutingTarget & TargetChoices>;
   setupRequired: boolean;
 }
 
@@ -43,7 +55,7 @@ type SettingsChoice = "organizations" | "repositories" | "finish";
 type TargetChoice = string | "back";
 type TargetSettingChoice = "toggle-enabled" | "toggle-issue-automation" | "set-issue-label" | "set-issue-prompt" | "back";
 type MenuResult = "finish" | "back";
-type ConfiguredTarget = SetupTarget & { enabled: boolean; issueAutomationEnabled: boolean; issueAutomationLabel: string; issueAutomationPrompt: string };
+type ConfiguredTarget = SetupTarget & TargetChoices;
 
 interface SetupPromptAdapter {
   intro(message: string, context: SetupContext): void;
@@ -165,17 +177,11 @@ export async function runInteractiveSetup({
     return {
       repositories: configuredRepositories.map((target) => ({
         fullName: target.id,
-        enabled: target.enabled,
-        issueAutomationEnabled: target.issueAutomationEnabled,
-        issueAutomationLabel: target.issueAutomationLabel,
-        issueAutomationPrompt: target.issueAutomationPrompt,
+        ...targetChoices(target),
       })),
       organizations: configuredOrganizations.map((target) => ({
         login: target.id,
-        enabled: target.enabled,
-        issueAutomationEnabled: target.issueAutomationEnabled,
-        issueAutomationLabel: target.issueAutomationLabel,
-        issueAutomationPrompt: target.issueAutomationPrompt,
+        ...targetChoices(target),
       })),
       setupRequired: false,
     };
@@ -197,25 +203,11 @@ export async function runInteractiveSettings({
   }
 
   prompts.intro("Settings", context);
-  const configuredOrganizations = selection.organizations.map((organization) => ({
-    id: organization.login,
-    label: organization.login,
-    enabled: organization.enabled,
-    issueAutomationEnabled: organization.issueAutomationEnabled,
-    issueAutomationLabel: organization.issueAutomationLabel,
-    issueAutomationPrompt: organization.issueAutomationPrompt,
-  }));
-  const configuredRepositories = selection.repositories.map((repository) => ({
-    id: repository.fullName,
-    label: repository.fullName,
-    enabled: repository.enabled,
-    issueAutomationEnabled: repository.issueAutomationEnabled,
-    issueAutomationLabel: repository.issueAutomationLabel,
-    issueAutomationPrompt: repository.issueAutomationPrompt,
-  }));
+  const organizations = selection.organizations.map((target) => ({ target, configured: configuredTarget(target.login, target) }));
+  const repositories = selection.repositories.map((target) => ({ target, configured: configuredTarget(target.fullName, target) }));
   const menuResult = await settingsMenu({
-    repositories: configuredRepositories,
-    organizations: configuredOrganizations,
+    repositories: repositories.map(({ configured }) => configured),
+    organizations: organizations.map(({ configured }) => configured),
     context,
     prompts,
     finishLabel: "Save settings",
@@ -227,31 +219,24 @@ export async function runInteractiveSettings({
   prompts.outro("Settings saved.", context);
 
   return {
-    repositories: configuredRepositories.map((target) => ({
-      fullName: target.id,
-      enabled: target.enabled,
-      issueAutomationEnabled: target.issueAutomationEnabled,
-      issueAutomationLabel: target.issueAutomationLabel,
-      issueAutomationPrompt: target.issueAutomationPrompt,
-    })),
-    organizations: configuredOrganizations.map((target) => ({
-      login: target.id,
-      enabled: target.enabled,
-      issueAutomationEnabled: target.issueAutomationEnabled,
-      issueAutomationLabel: target.issueAutomationLabel,
-      issueAutomationPrompt: target.issueAutomationPrompt,
-    })),
+    repositories: repositories.map(({ target, configured }) => ({ ...target, ...targetChoices(configured) })),
+    organizations: organizations.map(({ target, configured }) => ({ ...target, ...targetChoices(configured) })),
     setupRequired: selection.setupRequired,
   };
+}
+
+function targetChoices({ enabled, issueAutomationEnabled, issueAutomationLabel, issueAutomationPrompt }: TargetChoices): TargetChoices {
+  return { enabled, issueAutomationEnabled, issueAutomationLabel, issueAutomationPrompt };
+}
+
+function configuredTarget(id: string, choices: TargetChoices): ConfiguredTarget {
+  return { id, label: id, ...targetChoices(choices) };
 }
 
 function configureTargets(targets: SetupTarget[]): ConfiguredTarget[] {
   return targets.map((target) => ({
     ...target,
-    enabled: true,
-    issueAutomationEnabled: false,
-    issueAutomationLabel: DEFAULT_ISSUE_AUTOMATION_LABEL,
-    issueAutomationPrompt: DEFAULT_ISSUE_AUTOMATION_PROMPT,
+    ...DEFAULT_TARGET_CHOICES,
   }));
 }
 

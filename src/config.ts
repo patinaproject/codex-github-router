@@ -1,7 +1,14 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PathContext, RouterConfig } from "./types.js";
+import type {
+  JsonObject,
+  OrganizationRoutingTarget,
+  PathContext,
+  RepositoryRoutingTarget,
+  RouterConfig,
+  RoutingTargetSettings,
+} from "./types.js";
 
 const APP_NAME = "codex-github-router";
 
@@ -38,13 +45,86 @@ export function configPath(context: PathContext = {}): string {
 export async function readConfig(context: PathContext = {}): Promise<RouterConfig | null> {
   try {
     const raw = await fs.readFile(configPath(context), "utf8");
-    return JSON.parse(raw) as RouterConfig;
+    return parseConfig(JSON.parse(raw));
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") {
       return null;
     }
     throw error;
   }
+}
+
+function parseConfig(stored: unknown): RouterConfig | null {
+  if (!stored) {
+    return null;
+  }
+  const config: JsonObject = { ...stored };
+  if ("repositories" in config) config.repositories = parseTargets(config.repositories, parseRepositoryTarget);
+  if ("organizations" in config) config.organizations = parseTargets(config.organizations, parseOrganizationTarget);
+  return config;
+}
+
+function parseTargets<Target>(stored: unknown, parseTarget: (entry: JsonObject) => Target | null): Target[] {
+  if (!Array.isArray(stored)) {
+    return [];
+  }
+  return stored.flatMap((entry: unknown) => {
+    const target = isJsonObject(entry) ? parseTarget(entry) : null;
+    return target ? [target] : [];
+  });
+}
+
+function parseRepositoryTarget(entry: JsonObject): RepositoryRoutingTarget | null {
+  const { fullName } = entry;
+  return typeof fullName === "string" ? { ...parseTargetSettings(entry), fullName } : null;
+}
+
+function parseOrganizationTarget(entry: JsonObject): OrganizationRoutingTarget | null {
+  const { login } = entry;
+  return typeof login === "string" ? { ...parseTargetSettings(entry), login } : null;
+}
+
+/** Copies a stored entry, removing only the modelled fields whose stored value has the wrong type. */
+function parseTargetSettings(entry: JsonObject): RoutingTargetSettings {
+  const settings = { ...entry };
+  if (typeof settings.enabled !== "boolean") delete settings.enabled;
+  if (typeof settings.hookId !== "number" && typeof settings.hookId !== "string") delete settings.hookId;
+  if (typeof settings.webhookSecret !== "string") delete settings.webhookSecret;
+  if (typeof settings.issueAutomationEnabled !== "boolean") delete settings.issueAutomationEnabled;
+  if (typeof settings.issueAutomationLabel !== "string") delete settings.issueAutomationLabel;
+  if (typeof settings.issueAutomationPrompt !== "string") delete settings.issueAutomationPrompt;
+  return settings;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Deliveries for the target are routed to Codex. A target with no `enabled` setting is not routed. */
+export function isRoutingActive(target: RoutingTargetSettings): boolean {
+  return target.enabled === true;
+}
+
+/** The target keeps a GitHub webhook. A target with no `enabled` setting keeps one. */
+export function needsWebhook(target: RoutingTargetSettings): boolean {
+  return target.enabled !== false || target.issueAutomationEnabled === true;
+}
+
+export function resolveRoutingTarget(config: RouterConfig | null, fullName: string): { kind: "repository" | "organization"; name: string } | null {
+  if (!config || fullName === "unknown repository") {
+    return null;
+  }
+  const repository = config.repositories?.find((target) => target.fullName === fullName && isRoutingActive(target));
+  if (repository) {
+    return { kind: "repository", name: repository.fullName };
+  }
+
+  const [owner] = fullName.split("/");
+  if (!owner) {
+    return null;
+  }
+  const organization = config.organizations?.find((target) => target.login === owner && isRoutingActive(target));
+  return organization ? { kind: "organization", name: organization.login } : null;
 }
 
 export async function writeConfig(config: RouterConfig, context: PathContext = {}): Promise<void> {
@@ -72,8 +152,8 @@ export function sanitizeConfig(config: RouterConfig | null): RouterConfig | null
     setupRequired: Boolean(config.setupRequired),
     mode: config.mode,
     attachedToExistingTunnel: Boolean(config.attachedToExistingTunnel),
-    repositories: sanitizeTargets(config.repositories),
-    organizations: sanitizeTargets(config.organizations),
+    repositories: (config.repositories ?? []).map((target) => ({ fullName: target.fullName, ...sanitizeTargetSettings(target) })),
+    organizations: (config.organizations ?? []).map((target) => ({ login: target.login, ...sanitizeTargetSettings(target) })),
     hasStoredSecrets: Boolean(config.hasStoredSecrets),
   };
 }
@@ -94,20 +174,13 @@ function sanitizeUrl(value: string | undefined): string | undefined {
   }
 }
 
-function sanitizeTargets(targets: unknown[] | undefined): unknown[] {
-  return (targets ?? []).map((target) => {
-    if (!target || typeof target !== "object" || Array.isArray(target)) {
-      return {};
-    }
-    const record = target as Record<string, unknown>;
-    const sanitized: Record<string, unknown> = {};
-    if (typeof record.fullName === "string") sanitized.fullName = record.fullName;
-    if (typeof record.login === "string") sanitized.login = record.login;
-    if (typeof record.hookId === "number" || typeof record.hookId === "string") sanitized.hookId = record.hookId;
-    if (typeof record.enabled === "boolean") sanitized.enabled = record.enabled;
-    if (typeof record.issueAutomationEnabled === "boolean") sanitized.issueAutomationEnabled = record.issueAutomationEnabled;
-    if (typeof record.issueAutomationLabel === "string") sanitized.issueAutomationLabel = record.issueAutomationLabel;
-    if (typeof record.issueAutomationPrompt === "string") sanitized.issueAutomationPrompt = record.issueAutomationPrompt;
-    return sanitized;
-  });
+function sanitizeTargetSettings(target: RoutingTargetSettings): RoutingTargetSettings {
+  const { hookId, enabled, issueAutomationEnabled, issueAutomationLabel, issueAutomationPrompt } = target;
+  return {
+    ...(hookId !== undefined && { hookId }),
+    ...(enabled !== undefined && { enabled }),
+    ...(issueAutomationEnabled !== undefined && { issueAutomationEnabled }),
+    ...(issueAutomationLabel !== undefined && { issueAutomationLabel }),
+    ...(issueAutomationPrompt !== undefined && { issueAutomationPrompt }),
+  };
 }

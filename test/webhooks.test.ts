@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { configPath, readConfig, writeConfig } from "../src/config.js";
 import { deleteGitHubWebhooks, syncGitHubWebhooks } from "../src/webhooks.js";
 import type { RouterConfig } from "../src/types.js";
 
@@ -310,4 +311,31 @@ test("sanitizes org webhook scope failures without printing secrets", async () =
   } finally {
     process.env.PATH = originalPath;
   }
+});
+
+test("reload write-back keeps target fields the router does not model", async () => {
+  const homedir = await mkdtemp(path.join(os.tmpdir(), "router-home-"));
+  const context = { platform: "linux" as const, homedir, env: {} };
+  const stored = {
+    webhookSecret: "stored-secret",
+    hasStoredSecrets: true,
+    organizations: [{ login: "owner", enabled: true, hookId: 1, future: { nested: true } }],
+    repositories: [{ fullName: "owner/repo", enabled: true, hookId: 2, note: "keep" }],
+  };
+  await mkdir(path.dirname(configPath(context)), { recursive: true });
+  await writeFile(configPath(context), JSON.stringify(stored));
+
+  const config = await readConfig(context);
+  assert.ok(config);
+  const result = await syncGitHubWebhooks({
+    config,
+    publicWebhookUrl: "https://router.example.com/webhooks/github",
+    env: {},
+    createMissing: false,
+    ghApi: async () => "{}",
+  });
+  await writeConfig(config, context);
+
+  assert.equal(result.organizations.length + result.repositories.length, 2);
+  assert.deepEqual(JSON.parse(await readFile(configPath(context), "utf8")), stored);
 });
