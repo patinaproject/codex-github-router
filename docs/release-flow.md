@@ -9,7 +9,7 @@ Release automation expects squash commits to use the PR title. Keep PR titles in
 the same format as commit messages:
 
 ```text
-type: #123 short description
+type: PAT-123 short description
 ```
 
 Use `feat` for minor releases, `fix` for patch releases, and `type!` plus a
