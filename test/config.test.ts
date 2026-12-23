@@ -137,13 +137,24 @@ test("readConfig parses typed targets and drops malformed entries", async () => 
   });
 });
 
-test("readConfig accepts settings without usable target lists", async () => {
+test("readConfig accepts settings with missing or null target lists", async () => {
   assert.deepEqual(await readConfig(await storedConfig('{"version":1}')), { version: 1 });
   assert.deepEqual(
-    await readConfig(await storedConfig('{"repositories":null,"organizations":{"login":"owner"}}')),
+    await readConfig(await storedConfig('{"repositories":null,"organizations":null}')),
     { repositories: [], organizations: [] },
   );
   assert.equal(await readConfig(await storedConfig("null")), null);
+});
+
+test("readConfig rejects a target list that is not an array and names the settings file", async () => {
+  for (const field of ["repositories", "organizations"]) {
+    for (const value of [{ fullName: "owner/repo", login: "owner" }, "owner", 7, false]) {
+      const context = await storedConfig(JSON.stringify({ [field]: value }));
+      await assert.rejects(readConfig(context), {
+        message: `Invalid settings file ${configPath(context)}: "${field}" must be an array.`,
+      });
+    }
+  }
 });
 
 test("unmodelled fields survive reading and writing settings", async () => {

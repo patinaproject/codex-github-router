@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { PassThrough } from "node:stream";
-import { describePingSource, runCli, writeWarning } from "../src/cli.js";
+import { configToSetupSelection, describePingSource, runCli, writeWarning } from "../src/cli.js";
 import { SETUP_TITLE } from "../src/setup.js";
+import { syncGitHubWebhooks } from "../src/webhooks.js";
 
 function createContext(env = {}) {
   const stdout = new PassThrough();
@@ -123,6 +124,38 @@ test("startup preflight runs before setup when existing config still requires se
   assert.match(output().stderr, /Preflight failed before changing GitHub webhooks/);
   assert.doesNotMatch(output().stdout, /Setup requires an interactive terminal/);
   assert.doesNotMatch(output().stdout, /codex-github-router ready/);
+});
+
+test("the settings menu keeps remembered hook IDs, so a save updates webhooks and creates only missing ones", async () => {
+  const selection = configToSetupSelection({
+    repositories: [
+      { fullName: "owner/on", enabled: true, hookId: 11 },
+      { fullName: "owner/off", enabled: false, hookId: 12 },
+      { fullName: "owner/new", enabled: true },
+    ],
+    organizations: [{ login: "owner", enabled: true, hookId: 21 }, { login: "off", enabled: false, hookId: "22" }],
+  });
+  assert.ok(selection);
+  assert.deepEqual(selection.repositories.map(({ hookId }) => hookId), [11, 12, undefined]);
+  assert.deepEqual(selection.organizations.map(({ hookId }) => hookId), [21, "22"]);
+
+  const calls: string[][] = [];
+  await syncGitHubWebhooks({
+    config: selection,
+    publicWebhookUrl: "https://router.example.com/webhooks/github",
+    ghApi: async (args) => {
+      calls.push(args.slice(1, 3));
+      return JSON.stringify({ id: 99 });
+    },
+  });
+
+  assert.deepEqual(calls, [
+    ["PATCH", "/orgs/owner/hooks/21"],
+    ["PATCH", "/repos/owner/on/hooks/11"],
+    ["POST", "/repos/owner/new/hooks"],
+  ]);
+  assert.deepEqual(selection.repositories.map(({ hookId }) => hookId), [11, 12, 99]);
+  assert.deepEqual(selection.organizations.map(({ hookId }) => hookId), [21, "22"]);
 });
 
 test("describes organization webhook ping deliveries clearly", () => {

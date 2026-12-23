@@ -274,7 +274,7 @@ async function runStart(options: RouterOptions, context: RuntimeContext): Promis
   return 0;
 }
 
-function configToSetupSelection(config: RouterConfig | null): SetupSelection | null {
+export function configToSetupSelection(config: RouterConfig | null): SetupSelection | null {
   if (!config) {
     return null;
   }
@@ -285,8 +285,7 @@ function configToSetupSelection(config: RouterConfig | null): SetupSelection | n
   };
 }
 
-// Existing behavior: the settings menu forgets the remembered hook, so saving asks GitHub to create the webhook again.
-function toSetupTarget({ hookId, webhookSecret, ...target }: RoutingTargetSettings) {
+function toSetupTarget({ webhookSecret, ...target }: RoutingTargetSettings) {
   return { ...DEFAULT_TARGET_CHOICES, ...target };
 }
 

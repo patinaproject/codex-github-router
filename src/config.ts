@@ -43,9 +43,10 @@ export function configPath(context: PathContext = {}): string {
 }
 
 export async function readConfig(context: PathContext = {}): Promise<RouterConfig | null> {
+  const settingsPath = configPath(context);
   try {
-    const raw = await fs.readFile(configPath(context), "utf8");
-    return parseConfig(JSON.parse(raw));
+    const raw = await fs.readFile(settingsPath, "utf8");
+    return parseConfig(JSON.parse(raw), settingsPath);
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") {
       return null;
@@ -54,21 +55,27 @@ export async function readConfig(context: PathContext = {}): Promise<RouterConfi
   }
 }
 
-function parseConfig(stored: unknown): RouterConfig | null {
+function parseConfig(stored: unknown, settingsPath: string): RouterConfig | null {
   if (!stored) {
     return null;
   }
   const config: JsonObject = { ...stored };
-  if ("repositories" in config) config.repositories = parseTargets(config.repositories, parseRepositoryTarget);
-  if ("organizations" in config) config.organizations = parseTargets(config.organizations, parseOrganizationTarget);
+  if ("repositories" in config) config.repositories = parseTargets(targetList(config, "repositories", settingsPath), parseRepositoryTarget);
+  if ("organizations" in config) config.organizations = parseTargets(targetList(config, "organizations", settingsPath), parseOrganizationTarget);
   return config;
 }
 
-function parseTargets<Target>(stored: unknown, parseTarget: (entry: JsonObject) => Target | null): Target[] {
+/** Rejects a list of the wrong type: reading it as empty would let the next write erase the stored value. */
+function targetList(config: JsonObject, field: "repositories" | "organizations", settingsPath: string): unknown[] {
+  const stored = config[field] ?? [];
   if (!Array.isArray(stored)) {
-    return [];
+    throw new Error(`Invalid settings file ${settingsPath}: "${field}" must be an array.`);
   }
-  return stored.flatMap((entry: unknown) => {
+  return stored;
+}
+
+function parseTargets<Target>(stored: unknown[], parseTarget: (entry: JsonObject) => Target | null): Target[] {
+  return stored.flatMap((entry) => {
     const target = isJsonObject(entry) ? parseTarget(entry) : null;
     return target ? [target] : [];
   });
