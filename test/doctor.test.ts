@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { doctor, preflightStartup } from "../src/doctor.js";
-import { writeConfig } from "../src/config.js";
+import { configPath, writeConfig } from "../src/config.js";
 
 async function writeStubCommand(dir: string, name: string): Promise<void> {
   const file = path.join(dir, name);
@@ -65,6 +65,24 @@ test("doctor reports setup still required for incomplete config", async () => {
     present: true,
     setupRequired: true,
   });
+});
+
+test("doctor reports an invalid settings file without failing or changing it", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "router-home-"));
+  const binDir = await mkdtemp(path.join(os.tmpdir(), "router-bin-"));
+  const env = { HOME: home, PATH: binDir };
+  await writeConfig({ version: 1 }, { env });
+  const settingsPath = configPath({ env });
+  const stored = '{"version":1,"repositories":{"fullName":"owner/repo"}}';
+  await writeFile(settingsPath, stored);
+
+  const result = await doctor({ env });
+
+  assert.deepEqual(result.config, {
+    present: true,
+    error: `Invalid settings file ${settingsPath}: "repositories" must be an array.`,
+  });
+  assert.equal(await readFile(settingsPath, "utf8"), stored);
 });
 
 test("doctor reports the single stdio app-server path", async () => {

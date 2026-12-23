@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
-import { cacheDir, configDir, readConfig } from "./config.js";
+import { InvalidSettingsError, cacheDir, configDir, readConfig } from "./config.js";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_CODEX_APP_BUNDLED_APP_SERVER_BIN = "/Applications/Codex.app/Contents/Resources/codex";
@@ -26,6 +26,18 @@ async function ghAuthStatus(env: NodeJS.ProcessEnv = process.env): Promise<{ aut
   }
 }
 
+async function settingsStatus(env: NodeJS.ProcessEnv): Promise<{ present: boolean; setupRequired?: boolean; error?: string }> {
+  try {
+    const config = await readConfig({ env });
+    return { present: Boolean(config), setupRequired: Boolean(config?.setupRequired ?? !config) };
+  } catch (error) {
+    if (error instanceof InvalidSettingsError) {
+      return { present: true, error: error.message };
+    }
+    throw error;
+  }
+}
+
 export async function doctor({ env = process.env }: { env?: NodeJS.ProcessEnv } = {}) {
   const appServerBin = resolveCodexAppServerBin(env);
   const [node, gh, git, codex, ngrok, auth] = await Promise.all([
@@ -36,7 +48,7 @@ export async function doctor({ env = process.env }: { env?: NodeJS.ProcessEnv } 
     commandVersion("ngrok", ["version"], env),
     ghAuthStatus(env),
   ]);
-  const config = await readConfig({ env });
+  const config = await settingsStatus(env);
 
   return {
     ok: true,
@@ -52,10 +64,7 @@ export async function doctor({ env = process.env }: { env?: NodeJS.ProcessEnv } 
       command: `${appServerBin} app-server --listen stdio://`,
     },
     auth,
-    config: {
-      present: Boolean(config),
-      setupRequired: Boolean(config?.setupRequired ?? !config),
-    },
+    config,
     secrets: credentialStoreStatus(process.platform),
   };
 }

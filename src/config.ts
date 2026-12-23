@@ -42,6 +42,9 @@ export function configPath(context: PathContext = {}): string {
   return path.join(configDir(context), "config.json");
 }
 
+/** The settings file is valid JSON, but its contents cannot be used. */
+export class InvalidSettingsError extends Error {}
+
 export async function readConfig(context: PathContext = {}): Promise<RouterConfig | null> {
   const settingsPath = configPath(context);
   try {
@@ -69,7 +72,7 @@ function parseConfig(stored: unknown, settingsPath: string): RouterConfig | null
 function targetList(config: JsonObject, field: "repositories" | "organizations", settingsPath: string): unknown[] {
   const stored = config[field] ?? [];
   if (!Array.isArray(stored)) {
-    throw new Error(`Invalid settings file ${settingsPath}: "${field}" must be an array.`);
+    throw new InvalidSettingsError(`Invalid settings file ${settingsPath}: "${field}" must be an array.`);
   }
   return stored;
 }
