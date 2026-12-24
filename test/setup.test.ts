@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PassThrough } from "node:stream";
-import { discoverGitHubTargets, runInteractiveSetup } from "../src/setup.js";
+import { discoverGitHubTargets, runInteractiveSettings, runInteractiveSetup } from "../src/setup.js";
 import type { SetupTarget } from "../src/setup.js";
 
 type Cancelled = "cancelled";
@@ -397,4 +397,34 @@ test("settings menu cancellation goes back to repository selection", async () =>
     "select:finish",
     "outro:Setup saved. Commencing simulation...",
   ]);
+});
+
+test("interactive settings applies choices and keeps target fields the router does not model", async () => {
+  const stdin = new PassThrough();
+  stdin.isTTY = true;
+  const target = { enabled: true, issueAutomationEnabled: false, issueAutomationLabel: "label", issueAutomationPrompt: "prompt", note: "keep" };
+  const result = await runInteractiveSettings({
+    context: { stdin, stdout: new PassThrough(), stderr: new PassThrough(), env: {} },
+    selection: {
+      repositories: [{ fullName: "owner/one", ...target }, { fullName: "owner/two", ...target }],
+      organizations: [{ login: "owner", ...target }],
+      setupRequired: false,
+    },
+    prompts: createTestSetupPrompts({
+      settings: ["repositories", "finish"],
+      targets: ["owner/two"],
+      targetSettings: ["toggle-enabled", "set-issue-label"],
+      textValues: ["new-label"],
+      events: [],
+    }),
+  });
+
+  assert.deepEqual(result, {
+    repositories: [
+      { fullName: "owner/one", ...target },
+      { fullName: "owner/two", ...target, enabled: false, issueAutomationLabel: "new-label" },
+    ],
+    organizations: [{ login: "owner", ...target }],
+    setupRequired: false,
+  });
 });

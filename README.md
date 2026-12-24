@@ -151,7 +151,8 @@ codex-github-router --json request get /user
 ```
 
 - `doctor` checks local prerequisites, GitHub CLI auth, config paths, setup
-  state, and the selected stdio Codex app-server command.
+  state, and the selected stdio Codex app-server command. When a settings
+  target list is not an array, it reports the problem in `config.error`.
 - `settings show` prints sanitized local router settings.
 - `webhooks reload` re-reads remembered settings and reports whether reload can
   run with the current setup.

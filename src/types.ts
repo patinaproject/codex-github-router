@@ -14,6 +14,25 @@ export interface PathContext {
   homedir?: string;
 }
 
+export interface RoutingTargetSettings {
+  enabled?: boolean;
+  hookId?: number | string;
+  webhookSecret?: string;
+  issueAutomationEnabled?: boolean;
+  issueAutomationLabel?: string;
+  issueAutomationPrompt?: string;
+  /** Stored fields the router does not model. They are kept so a write-back preserves them. */
+  [unmodelledField: string]: unknown;
+}
+
+export interface RepositoryRoutingTarget extends RoutingTargetSettings {
+  fullName: string;
+}
+
+export interface OrganizationRoutingTarget extends RoutingTargetSettings {
+  login: string;
+}
+
 export interface RouterConfig {
   version?: number | undefined;
   publicWebhookUrl?: string | undefined;
@@ -21,8 +40,8 @@ export interface RouterConfig {
   setupRequired?: boolean | undefined;
   mode?: string | undefined;
   attachedToExistingTunnel?: boolean | undefined;
-  repositories?: unknown[];
-  organizations?: unknown[];
+  repositories?: RepositoryRoutingTarget[];
+  organizations?: OrganizationRoutingTarget[];
   hasStoredSecrets?: boolean;
   webhookSecret?: string;
 }

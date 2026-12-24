@@ -1,4 +1,4 @@
-import { clearLocalState, readConfig, sanitizeConfig, writeConfig } from "./config.js";
+import { clearLocalState, readConfig, resolveRoutingTarget, sanitizeConfig, writeConfig } from "./config.js";
 import { deliverToCodexInbox } from "./codex-inbox.js";
 import { DeliveryCache } from "./dedupe-cache.js";
 import { doctor, preflightStartup } from "./doctor.js";
@@ -8,12 +8,12 @@ import { parseRouterMode } from "./mode.js";
 import { colorize, fail, ok, writeJson } from "./output.js";
 import { attachRuntimeCommands } from "./runtime-commands.js";
 import { generateWebhookSecret } from "./security.js";
-import { SETUP_TITLE, runInteractiveSettings, runInteractiveSetup } from "./setup.js";
+import { DEFAULT_TARGET_CHOICES, SETUP_TITLE, runInteractiveSettings, runInteractiveSetup } from "./setup.js";
 import { findExistingNgrokTunnel, startNgrokTunnel } from "./tunnel.js";
 import { localWebhookUrl, normalizeWebhookUrl } from "./url.js";
 import { deleteGitHubWebhooks, syncGitHubWebhooks } from "./webhooks.js";
 import type { RouterOptions } from "./mode.js";
-import type { RouterConfig, RuntimeContext } from "./types.js";
+import type { RouterConfig, RoutingTargetSettings, RuntimeContext } from "./types.js";
 import type { SetupSelection } from "./setup.js";
 import type { WebhookEvent } from "./listener.js";
 
@@ -274,49 +274,19 @@ async function runStart(options: RouterOptions, context: RuntimeContext): Promis
   return 0;
 }
 
-function configToSetupSelection(config: RouterConfig | null): SetupSelection | null {
+export function configToSetupSelection(config: RouterConfig | null): SetupSelection | null {
   if (!config) {
     return null;
   }
   return {
-    repositories: (config.repositories ?? []).flatMap((target) => {
-      if (!target || typeof target !== "object" || Array.isArray(target)) {
-        return [];
-      }
-      const record = target as Record<string, unknown>;
-      if (typeof record.fullName !== "string") {
-        return [];
-      }
-      return [{
-        fullName: record.fullName,
-        enabled: typeof record.enabled === "boolean" ? record.enabled : true,
-        issueAutomationEnabled: typeof record.issueAutomationEnabled === "boolean" ? record.issueAutomationEnabled : false,
-        issueAutomationLabel: typeof record.issueAutomationLabel === "string" ? record.issueAutomationLabel : "ready-for-agent",
-        issueAutomationPrompt: typeof record.issueAutomationPrompt === "string"
-          ? record.issueAutomationPrompt
-          : "Develop this issue using TDD, open a pull request, and report verification steps.",
-      }];
-    }),
-    organizations: (config.organizations ?? []).flatMap((target) => {
-      if (!target || typeof target !== "object" || Array.isArray(target)) {
-        return [];
-      }
-      const record = target as Record<string, unknown>;
-      if (typeof record.login !== "string") {
-        return [];
-      }
-      return [{
-        login: record.login,
-        enabled: typeof record.enabled === "boolean" ? record.enabled : true,
-        issueAutomationEnabled: typeof record.issueAutomationEnabled === "boolean" ? record.issueAutomationEnabled : false,
-        issueAutomationLabel: typeof record.issueAutomationLabel === "string" ? record.issueAutomationLabel : "ready-for-agent",
-        issueAutomationPrompt: typeof record.issueAutomationPrompt === "string"
-          ? record.issueAutomationPrompt
-          : "Develop this issue using TDD, open a pull request, and report verification steps.",
-      }];
-    }),
+    repositories: (config.repositories ?? []).map((target) => ({ ...toSetupTarget(target), fullName: target.fullName })),
+    organizations: (config.organizations ?? []).map((target) => ({ ...toSetupTarget(target), login: target.login })),
     setupRequired: Boolean(config.setupRequired),
   };
+}
+
+function toSetupTarget({ webhookSecret, ...target }: RoutingTargetSettings) {
+  return { ...DEFAULT_TARGET_CHOICES, ...target };
 }
 
 function closeServer(server: ReturnType<typeof createWebhookServer>): Promise<void> {
@@ -336,26 +306,10 @@ function closeServer(server: ReturnType<typeof createWebhookServer>): Promise<vo
 
 function hookSettingsUrls(config: RouterConfig): string[] {
   return [
-    ...(config.organizations ?? []).flatMap((target) => {
-      if (!target || typeof target !== "object" || Array.isArray(target)) {
-        return [];
-      }
-      const record = target as Record<string, unknown>;
-      if (typeof record.login !== "string" || !isHookId(record.hookId)) {
-        return [];
-      }
-      return [`https://github.com/organizations/${record.login}/settings/hooks/${record.hookId}`];
-    }),
-    ...(config.repositories ?? []).flatMap((target) => {
-      if (!target || typeof target !== "object" || Array.isArray(target)) {
-        return [];
-      }
-      const record = target as Record<string, unknown>;
-      if (typeof record.fullName !== "string" || !isHookId(record.hookId)) {
-        return [];
-      }
-      return [`https://github.com/${record.fullName}/settings/hooks/${record.hookId}`];
-    }),
+    ...(config.organizations ?? []).flatMap(({ login, hookId }) =>
+      hookId === undefined ? [] : [`https://github.com/organizations/${login}/settings/hooks/${hookId}`]),
+    ...(config.repositories ?? []).flatMap(({ fullName, hookId }) =>
+      hookId === undefined ? [] : [`https://github.com/${fullName}/settings/hooks/${hookId}`]),
   ];
 }
 
@@ -389,46 +343,6 @@ function objectField(value: Record<string, unknown>, key: string): Record<string
 function stringField(value: Record<string, unknown> | undefined, key: string): string | undefined {
   const field = value?.[key];
   return typeof field === "string" && field.length > 0 ? field : undefined;
-}
-
-export function resolveRoutingTarget(config: RouterConfig | null, fullName: string): { kind: "repository" | "organization"; name: string } | null {
-  if (!config || fullName === "unknown repository") {
-    return null;
-  }
-  const repository = (config.repositories ?? []).find((target) => {
-    if (!target || typeof target !== "object" || Array.isArray(target)) {
-      return false;
-    }
-    const record = target as Record<string, unknown>;
-    return record.fullName === fullName && hasActiveRouting(record);
-  });
-  if (repository && typeof (repository as Record<string, unknown>).fullName === "string") {
-    return { kind: "repository", name: (repository as Record<string, unknown>).fullName as string };
-  }
-
-  const [owner] = fullName.split("/");
-  if (!owner) {
-    return null;
-  }
-  const organization = (config.organizations ?? []).find((target) => {
-    if (!target || typeof target !== "object" || Array.isArray(target)) {
-      return false;
-    }
-    const record = target as Record<string, unknown>;
-    return record.login === owner && hasActiveRouting(record);
-  });
-  if (organization && typeof (organization as Record<string, unknown>).login === "string") {
-    return { kind: "organization", name: (organization as Record<string, unknown>).login as string };
-  }
-  return null;
-}
-
-function hasActiveRouting(record: Record<string, unknown>): boolean {
-  return record.enabled === true;
-}
-
-function isHookId(value: unknown): value is number | string {
-  return typeof value === "number" || typeof value === "string";
 }
 
 export function writeWarning(context: Pick<RuntimeContext, "env" | "stderr">, message: string): void {

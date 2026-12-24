@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { needsWebhook } from "./config.js";
 import { GITHUB_WEBHOOK_EVENTS } from "./github-events.js";
 import { generateWebhookSecret } from "./security.js";
 import type { RouterConfig } from "./types.js";
@@ -39,7 +40,7 @@ export async function syncGitHubWebhooks({
     config.webhookSecret = secret;
   }
 
-  for (const target of configuredTargets(config.organizations, "login")) {
+  for (const target of (config.organizations ?? []).filter(needsWebhook)) {
     const synced = await syncTargetWebhook({
       apiPath: `/orgs/${target.login}/hooks`,
       target: target.login,
@@ -57,7 +58,7 @@ export async function syncGitHubWebhooks({
     result.organizations.push({ login: target.login, ...synced });
   }
 
-  for (const target of configuredTargets(config.repositories, "fullName")) {
+  for (const target of (config.repositories ?? []).filter(needsWebhook)) {
     const synced = await syncTargetWebhook({
       apiPath: `/repos/${target.fullName}/hooks`,
       target: target.fullName,
@@ -88,7 +89,8 @@ export async function deleteGitHubWebhooks({
 }): Promise<WebhookDeleteResult> {
   const result: WebhookDeleteResult = { repositories: [], organizations: [] };
 
-  for (const target of targetsWithHookIds(config.organizations, "login")) {
+  for (const target of config.organizations ?? []) {
+    if (target.hookId === undefined) continue;
     const action = await deleteTargetWebhook({
       apiPath: `/orgs/${target.login}/hooks/${target.hookId}`,
       ghApi,
@@ -96,7 +98,8 @@ export async function deleteGitHubWebhooks({
     result.organizations.push({ login: target.login, hookId: target.hookId, action });
   }
 
-  for (const target of targetsWithHookIds(config.repositories, "fullName")) {
+  for (const target of config.repositories ?? []) {
+    if (target.hookId === undefined) continue;
     const action = await deleteTargetWebhook({
       apiPath: `/repos/${target.fullName}/hooks/${target.hookId}`,
       ghApi,
@@ -189,37 +192,6 @@ function webhookFields(publicWebhookUrl: string, secret: string): string[] {
     "-f", "config[insecure_ssl]=0",
     ...GITHUB_WEBHOOK_EVENTS.flatMap((event) => ["-f", `events[]=${event}`]),
   ];
-}
-
-function configuredTargets(targets: unknown[] | undefined, idKey: "login"): Array<Record<string, unknown> & { login: string; webhookSecret?: string; hookId?: number | string }>;
-function configuredTargets(targets: unknown[] | undefined, idKey: "fullName"): Array<Record<string, unknown> & { fullName: string; webhookSecret?: string; hookId?: number | string }>;
-function configuredTargets(targets: unknown[] | undefined, idKey: "login" | "fullName") {
-  return (targets ?? []).flatMap((target) => {
-    if (!target || typeof target !== "object" || Array.isArray(target)) {
-      return [];
-    }
-    const record = target as Record<string, unknown>;
-    if ((record.enabled === false && record.issueAutomationEnabled !== true) || typeof record[idKey] !== "string") {
-      return [];
-    }
-    return [record];
-  });
-}
-
-function targetsWithHookIds(targets: unknown[] | undefined, idKey: "login"): Array<Record<string, unknown> & { login: string; hookId: number | string }>;
-function targetsWithHookIds(targets: unknown[] | undefined, idKey: "fullName"): Array<Record<string, unknown> & { fullName: string; hookId: number | string }>;
-function targetsWithHookIds(targets: unknown[] | undefined, idKey: "login" | "fullName") {
-  return (targets ?? []).flatMap((target) => {
-    if (!target || typeof target !== "object" || Array.isArray(target)) {
-      return [];
-    }
-    const record = target as Record<string, unknown>;
-    const hookId = record.hookId;
-    if (typeof record[idKey] !== "string" || (typeof hookId !== "number" && typeof hookId !== "string")) {
-      return [];
-    }
-    return [record];
-  });
 }
 
 interface GitHubHook {
